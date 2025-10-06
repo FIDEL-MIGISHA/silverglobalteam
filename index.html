@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Silver Instructor - Class Marks</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;margin:0;padding:24px}
+    .wrap{max-width:900px;margin:0 auto;background:#fff;padding:20px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+    h1{margin:0 0 12px;font-size:22px}
+    table{width:100%;border-collapse:collapse;margin-bottom:12px}
+    th,td{border:1px solid #e6e6e6;padding:8px;text-align:center}
+    th{background:#fafafa}
+    input[type="number"],input[type="text"]{width:100%;box-sizing:border-box;padding:6px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+    .btn{background:#0070f3;color:#fff;padding:10px 14px;border-radius:6px;text-decoration:none;border:none;cursor:pointer}
+    .btn.ghost{background:#f3f4f6;color:#111}
+    .small{padding:6px 10px;font-size:14px}
+    .comment{font-style:italic;color:#555}
+    .preview{margin-top:18px}
+    @media (max-width:640px){table,thead,tbody,tr,th,td{display:block}th{display:none}td{border:none;border-bottom:1px solid #eee;padding:10px 6px}td:before{content:attr(data-label);font-weight:bold;display:block;margin-bottom:6px}}
+
+    /* Print styles - A4 friendly */
+    @media print {
+      body,html{background:#fff}
+      .wrap{box-shadow:none;margin:0;padding:0}
+      .controls, .btn, .ghost{display:none}
+      table{font-size:12px}
+      @page { size: A4; margin: 18mm; }
+      thead {display:table-header-group}
+      tfoot {display:table-footer-group}
+      tr { page-break-inside: avoid }
+      h2 { margin-top:0 }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Silver Instructor — Class Marks Entry</h1>
+    <p>Enter student marks and generate a class bulletin PDF (opens printable preview).</p>
+
+    <div class="controls">
+      <button id="addRow" class="btn small">+ Add Student</button>
+      <button id="clearAll" class="btn small ghost">Clear All</button>
+      <button id="generatePdf" class="btn small">Open Printable Report</button>
+      <button id="downloadHtml" class="btn small ghost">Download HTML Report</button>
+    </div>
+
+    <form id="marksForm" onsubmit="return false;">
+      <table id="marksTable" aria-label="Student marks table">
+        <thead>
+          <tr>
+            <th style="width:28%">Student</th>
+            <th>Math</th>
+            <th>English</th>
+            <th>Science</th>
+            <th>TrustScore</th>
+            <th>Comment</th>
+            <th style="width:60px">Remove</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </form>
+
+    <div class="preview" id="previewArea">
+      <!-- Preview generated here -->
+    </div>
+
+    <p style="margin-top:12px;color:#666;font-size:13px">When you click "Open Printable Report" the report will open in a new tab and the print dialog will appear. Use <strong>Save as PDF</strong> in your browser.</p>
+  </div>
+
+<script>
+// Minimal client-side app: dynamic rows, auto-trustScore, comments, printable report
+const tbody = document.querySelector('#marksTable tbody');
+const addRowBtn = document.getElementById('addRow');
+const clearAllBtn = document.getElementById('clearAll');
+const generateBtn = document.getElementById('generatePdf');
+const preview = document.getElementById('previewArea');
+
+function createRow(name='', math=0, eng=0, sci=0){
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td><input type="text" class="stuName" value="${escapeHtml(name)}" required></td>
+    <td><input type="number" class="mMath" min="0" max="100" value="${math}"></td>
+    <td><input type="number" class="mEng" min="0" max="100" value="${eng}"></td>
+    <td><input type="number" class="mSci" min="0" max="100" value="${sci}"></td>
+    <td class="trust">0</td>
+    <td class="cmt comment">-</td>
+    <td><button class="btn small ghost remove">✕</button></td>
+  `;
+  tbody.appendChild(tr);
+
+  // attach events
+  const inputs = tr.querySelectorAll('input');
+  // clamp numeric inputs to 0..100 and recompute on change
+  function clampAndCompute(e){
+    const el = e.target;
+    if (el.type === 'number'){
+      let v = Number(el.value);
+      if (!isFinite(v)) v = 0;
+      if (v > 100) v = 100;
+      if (v < 0) v = 0;
+      // preserve integer or decimal as entered
+      el.value = String(v);
+    }
+    computeRow.call(el);
+  }
+  inputs.forEach(i=>i.addEventListener('input', clampAndCompute));
+  tr.querySelector('.remove').addEventListener('click', ()=>{tr.remove(); updatePreview();});
+  computeRow.call(inputs[0]);
+  updatePreview();
+}
+
+function escapeHtml(s){return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]))}
+
+function computeRow(){
+  const tr = this.closest('tr');
+  const name = tr.querySelector('.stuName').value || '';
+  const math = Number(tr.querySelector('.mMath').value)||0;
+  const eng = Number(tr.querySelector('.mEng').value)||0;
+  const sci = Number(tr.querySelector('.mSci').value)||0;
+  const avg = Math.round(((math+eng+sci)/3)*100)/100;
+  const trust = avg; // trustScore = average out of 100
+  let comment = '';
+  if (avg >= 85) comment = 'Excellent work! Keep it up.';
+  else if (avg >= 70) comment = 'Good job! Keep working hard.';
+  else if (avg >= 50) comment = 'Fair effort. You can do better!';
+  else comment = 'Needs improvement. Don\'t give up!';
+  tr.querySelector('.trust').textContent = trust;
+  tr.querySelector('.cmt').textContent = comment;
+  updatePreview();
+}
+
+function updatePreview(){
+  // build preview HTML table
+  const rows = Array.from(tbody.querySelectorAll('tr'));
+  if (!rows.length){ preview.innerHTML = '<p style="color:#666">No students yet. Add one to begin.</p>'; return; }
+  let html = '<h2 style="text-align:center">Class Report</h2>';
+  html += '<table style="width:100%;border-collapse:collapse;font-family:Arial;border:1px solid #ddd">';
+  html += '<thead><tr style="background:#f4f4f4"><th>Student</th><th>Math</th><th>English</th><th>Science</th><th>TrustScore</th><th>Comment</th></tr></thead><tbody>';
+  rows.forEach(r=>{
+    const name = r.querySelector('.stuName').value||'';
+    const math = r.querySelector('.mMath').value||0;
+    const eng = r.querySelector('.mEng').value||0;
+    const sci = r.querySelector('.mSci').value||0;
+    const trust = r.querySelector('.trust').textContent||0;
+    const comment = r.querySelector('.cmt').textContent||'';
+    html += `<tr><td style="padding:6px;border:1px solid #eaeaea">${escapeHtml(name)}</td><td style="padding:6px;border:1px solid #eaeaea">${math}</td><td style="padding:6px;border:1px solid #eaeaea">${eng}</td><td style="padding:6px;border:1px solid #eaeaea">${sci}</td><td style="padding:6px;border:1px solid #eaeaea">${trust}</td><td style="padding:6px;border:1px solid #eaeaea">${escapeHtml(comment)}</td></tr>`;
+  });
+  html += '</tbody></table>';
+  preview.innerHTML = html;
+}
+
+addRowBtn.addEventListener('click', ()=>createRow('Student ' + (tbody.children.length+1), 0,0,0));
+clearAllBtn.addEventListener('click', ()=>{tbody.innerHTML=''; updatePreview();});
+
+// init with two rows
+
+
+// printable open
+function buildPrintableContent(){
+  const header = `<div style="text-align:center;margin-bottom:8px"><h2>Class Report</h2><div style="font-size:13px;color:#666">Generated: ${new Date().toLocaleString()}</div><hr style='margin:10px 0'/></div>`;
+  const footer = `<hr style='margin-top:10px'/><div style='font-size:12px;color:#666;text-align:center;margin-top:6px'>Silver Instructor — Class Bulletin</div>`;
+  const css = `body{font-family:Arial;margin:0;padding:18mm} table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:8px;text-align:center}th{background:#f4f4f4} @page{size:A4;margin:18mm}`;
+  return `<html><head><meta charset=\"utf-8\"><title>Class Report</title><style>${css}</style></head><body>` + header + preview.innerHTML + footer + `</body></html>`;
+}
+
+generateBtn.addEventListener('click', ()=>{
+  const rows = tbody.querySelectorAll('tr');
+  if (!rows.length){ alert('Add at least one student.'); return; }
+  const w = window.open('','_blank');
+  const content = buildPrintableContent();
+  w.document.write(content);
+  w.document.close();
+  w.focus();
+  setTimeout(()=>{ w.print(); }, 400);
+});
+
+// Download HTML report
+document.getElementById('downloadHtml').addEventListener('click', ()=>{
+  const rows = tbody.querySelectorAll('tr');
+  if (!rows.length){ alert('Add at least one student.'); return; }
+  const content = buildPrintableContent();
+  const blob = new Blob([content], {type: 'text/html'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `class_report_${new Date().toISOString().slice(0,10)}.html`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+});
+
+// auto-update preview on load
+updatePreview();
+</script>
+</body>
+</html>
